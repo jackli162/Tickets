@@ -1,0 +1,111 @@
+KB-02 - Severity Classification
+
+
+Purpose:
+- Establish standardized severity classification rules for support tickets within legacy system environments.
+
+Severity Assessment Factors:
+
+    1. Operational Impact - How significantly the incident affects business operations.
+    2. Urgency - How quickly intervention is required.
+    3. Affected Users - The number and responsibilities of affected users.
+    4. Workaround Availability - Whether affected operations can continue through an alternative method.
+    5. Recurrence - Whether the incident has occurred repeatedly.
+    6. Escalation Context - Whether the incident has already been escalated or identified as a known risk.
+
+
+Severity Level 1 - Critical
+
+Definition:
+- A major outage, serious security incident or issue causing severe operational impact that requires immediate attention.
+
+Classification Criteria:
+
+    - A critical business operation cannot continue.
+    - A major system or essential service is unavailable.
+    - Severe operational disruption exists with no reasonable workaround.
+    - An active security incident presents serious or immediate risk.
+
+Legacy System Example:
+- A legacy inventory management system becomes unavailable, preventing warehouse operations from processing shipments, with no alternative process available.
+
+Recommended Response:
+- Immediate attention and escalation according to organizational procedures.
+
+
+Severity Level 2 - High
+
+Definition:
+- A significant issue affecting important operations or multiple users, particularly when no reasonable workaround is available.
+
+Classification Criteria:
+
+    - Important business operations are significantly disrupted.
+    - Multiple users are unable to perform important tasks.
+    - A major function is degraded but some operations remain available.
+    - A significant security risk requires prompt attention.
+
+Legacy System Example:
+- Several employees cannot access important functions of a legacy accounting application, but essential accounting operations remain possible.
+
+Recommended Response:
+- Prioritized support and prompt investigation.
+
+
+Severity Level 3 - Medium
+
+Definition:
+- An issue with limited operational impact where work can continue, possibly through a workaround, but support is still required.
+
+Classification Criteria:
+
+    - A limited number of users or functions are affected.
+    - Business operations can continue.
+    - A reasonable workaround is available.
+    - The incident requires investigation but does not present immediate severe risk.
+
+Legacy System Example:
+- A legacy billing application generates incorrect invoices that accounting employees can manually correct before distribution.
+
+Recommended Response:
+- Standard support and investigation.
+
+
+Severity Level 4 - Low
+
+Definition:
+- A minor issue, routine request or inconvenience with little operational impact and no immediate urgency.
+
+Classification Criteria:
+
+    - Minor inconvenience.
+    - Routine support request.
+    - Minimal disruption to normal operations.
+    - No immediate business or security risk.
+
+Legacy System Example:
+- An employee requests assistance changing display preferences in a legacy application while all essential functions remain operational.
+
+Recommended Response:
+- Routine support.
+
+
+General Severity Decision Rules:
+
+    1. Prioritize actual business impact and urgency over the number of affected users alone.
+    2. Do not assign severity solely based on the component.
+    3. Not every security-related incident is Critical.
+    4. Recurrence may increase concern but does not automatically increase severity.
+    5. A lack of vendor support or the age of a system does not automatically make an incident Critical.
+    6. Consider whether affected business operations can continue.
+    7. Distinguish between significant disruption (High) and severe interruption of critical business operations (Critical).
+    8. Use only the information available in the ticket.
+    9. If information is insufficient to determine severity reliably, follow KB-03.
+    10. Do not invent operational impact, affected users, deadlines or security risks.
+
+
+Expected Severity Output
+
+Severity Level:
+Severity Justification:
+Supporting Evidence:

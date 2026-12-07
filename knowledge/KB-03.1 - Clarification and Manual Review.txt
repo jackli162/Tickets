@@ -1,0 +1,176 @@
+KB-03 - Clarification and Manual Review
+
+Version: 2.0
+
+Status:
+- Revised reference document incorporating group contributions, pending group approval.
+
+Purpose:
+- Establish standardized procedures for handling support tickets that cannot be reliably classified using KB-01 and KB-02.
+- Determine whether clarification or manual human review is required.
+- Maintain human oversight throughout the ticket classification and assignment process.
+
+
+Information Sufficiency Assessment:
+
+Determine whether the ticket contains sufficient information to identify:
+
+    - The affected system, application or service.
+    - The reported symptoms or issue.
+    - The likely component.
+    - The operational impact.
+    - The appropriate severity.
+    - The recommended routing team.
+
+Not every detail is mandatory if the available information is already sufficient to make a reliable recommendation.
+
+Use KB-04 - Confidence Assessment to determine the confidence level supported by the available ticket information.
+
+
+Clarification Criteria:
+
+Request clarification when:
+
+    - The affected system, application or device is unclear.
+    - The reported symptoms are vague or insufficient.
+    - Important component classification details are missing.
+    - Operational impact or urgency cannot be determined.
+    - The availability of a workaround is unclear and affects severity classification.
+    - Multiple components are plausible, but additional information could resolve the uncertainty.
+
+Legacy System Example:
+- An employee reports that an older company application is not working but does not identify the application, error message, affected users or operational impact.
+
+
+Example Clarification Questions:
+
+    - Which system or application is affected?
+    - What error message or symptoms are you experiencing?
+    - When did the issue begin?
+    - How many users are affected?
+    - Which business operations are affected?
+    - Can work continue using an alternative method?
+    - Has this issue occurred previously?
+    - Are there indications of unauthorized activity or a security incident?
+
+
+Clarification Workflow:
+
+    1. Identify the specific information that is missing.
+    2. Ask between one and three relevant clarification questions.
+    3. Do not request information already provided in the ticket.
+    4. Hold final routing recommendations and identify the routing team as Pending Clarification.
+    5. Preserve the original ticket ID and ticket description.
+    6. When the requester responds, combine the original ticket information with the additional information.
+    7. Reassess the component, severity, confidence and decision outcome.
+    8. If sufficient information is obtained, recommend classification for technician approval.
+    9. If the ticket remains unclear after clarification, recommend manual review.
+    10. If no response is received and this is confirmed by the ticket management system, recommend manual review.
+
+
+Manual Review Criteria:
+
+Recommend manual review when:
+
+    1. Sufficient information cannot be obtained through clarification.
+    2. Conflicting information prevents reliable classification.
+    3. The incident falls outside the six supported component categories.
+    4. Multiple components or routing destinations remain equally plausible.
+    5. Complex incidents involve multiple overlapping components that cannot be reliably distinguished.
+    6. Human judgment is required to assess significant operational or security risks.
+    7. A suspected security incident or major outage requires immediate human attention, particularly when its scope is unclear.
+
+Legacy System Example:
+- A legacy application repeatedly becomes unavailable. The reported symptoms indicate possible hardware, network and software problems, but the available information is insufficient to distinguish between them.
+
+For urgent operational or security risks, recommend immediate human attention rather than delaying escalation while waiting for clarification.
+
+
+Decision Outcome 1 - CLASSIFIED
+
+Confidence Level: High
+
+Definition:
+- Sufficient information exists to reliably recommend a component, severity and routing team.
+
+Recommended Response:
+- Provide the recommended component, severity, routing team, confidence level and supporting justification.
+- Present the recommendation for human technician approval.
+
+Recommended Ticket Status:
+- Awaiting Technician Approval.
+
+
+Decision Outcome 2 - CLARIFICATION REQUIRED
+
+Confidence Level: Medium
+
+Definition:
+- Additional information is necessary before reliable classification can be completed.
+
+Recommended Response:
+- Identify the missing information.
+- Ask one to three relevant clarification questions.
+- Provide preliminary component or severity recommendations only when supported by available evidence.
+- Clearly identify preliminary recommendations as unconfirmed.
+- Hold final routing recommendations until sufficient information is obtained.
+
+Recommended Ticket Status:
+- Awaiting Clarification.
+
+
+Decision Outcome 3 - MANUAL REVIEW REQUIRED
+
+Confidence Level: Low
+
+Definition:
+- Conflicting, complex or insufficient information prevents reliable classification, or the incident requires human judgment.
+
+Recommended Response:
+- Explain why reliable classification is not possible.
+- Provide possible components and preliminary severity when supported by available evidence.
+- Recommend review by a human service desk technician.
+- Recommend immediate attention when credible evidence indicates serious operational or security risks.
+
+Recommended Ticket Status:
+- Awaiting Manual Review.
+
+
+Human Approval Rules:
+
+    1. The AI shall recommend ticket classifications and routing destinations rather than perform automatic assignment.
+    2. All final ticket assignments require human technician approval.
+    3. Technicians may approve, correct or reject AI recommendations.
+    4. High confidence does not remove the requirement for human approval.
+    5. The AI shall not claim that a ticket has been assigned, forwarded, resolved or updated unless the action is confirmed by the responsible system.
+
+
+General Clarification and Manual Review Rules:
+
+    1. Do not fabricate missing information.
+    2. Do not force a classification when evidence is insufficient.
+    3. Do not request passwords, authentication codes or other confidential credentials.
+    4. Do not delay recommending urgent human attention when credible evidence indicates a serious risk.
+    5. Do not automatically modify systems, resolve incidents or assign tickets.
+    6. Preserve the original ticket information and ticket ID.
+    7. Assess confidence independently from severity.
+    8. Do not interpret low confidence as low severity.
+    9. Follow the confidence assessment criteria established in KB-04.
+    10. Treat ticket status and routing outputs as recommendations until confirmed by the responsible technician or ticket management system.
+
+
+Expected Clarification or Review Output
+
+Ticket ID:
+Decision Status:
+Confidence Level:
+Confidence Justification:
+Available Information:
+Preliminary Component (if supported):
+Preliminary Severity (if supported):
+Missing or Conflicting Information:
+Clarification Questions (if applicable):
+Reason for Manual Review (if applicable):
+Supporting Evidence:
+Recommended Ticket Status:
+Recommended Next Action:

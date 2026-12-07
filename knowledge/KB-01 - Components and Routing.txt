@@ -1,0 +1,171 @@
+KB-01	-	Components and Routing
+
+
+Purpose:
+- Establish standardized component classification and routing rules for support tickets within legacy system environments.
+
+General Classification Rules:
+	1. Classify tickets based on the reported issue and available evidence.
+	2. Do not classify tickets based solely on keywords.
+	3. Do not invent missing information or assume an unconfirmed root cause.
+	4. Component classification is independent of severity classification.
+	5. The recommended routing team must correspond to the selected component.
+	6. If insufficient information is available, follow KB-03.
+	7. Recommend ticket assignment rather than performing the assignment automatically.
+
+
+Component 1 - Authentication
+
+Routing Team: Identity/Authentication Support
+
+Definition:
+- Issues involving identity verification, credentials and authentication services.
+
+Classification Criteria:
+	- Login failures
+	- Expired or invalid credentials
+	- Account lockouts
+	- Password-related issues
+	- Multi-factor authentication failures
+	- Authentication service failures
+	- Compatibility issues between legacy and modern authentication mechanisms
+
+
+Legacy System Example:
+- An older inventory application rejects valid credentials following an identity service upgrade.
+
+Exclusions:
+	- Suspected stolen credentials belong to Security.
+	- Confirmed network connectivity failures belong to Network & Connectivity.
+
+
+Component 2 - Billing
+
+Routing Team: Billing Support
+
+Definition:
+- Issues involving invoices, payments, customer charges and billing records.
+
+Classification Criteria:
+	- Incorrect invoices
+	- Duplicate charges
+	- Incorrect billing records
+	- Payment processing discrepancies
+	- Incorrect account balances
+
+Legacy System Example:
+- An outdated billing platform generates duplicate invoices for customers.
+
+Exclusions:
+	- Application crashes unrelated to billing records belong to Software.
+	- Suspected fraudulent or unauthorized activity belongs to Security.
+
+
+Component 3 - Network & Connectivity
+
+Routing Team: Network Support
+
+Definition:
+- Issues involving network communication and connectivity between devices, servers, applications and services.
+
+Classification Criteria:
+	- Network outages
+	- DNS resolution failures
+	- VPN connectivity issues
+	- Connection timeouts
+	- Network configuration problems
+	- Communication failures between legacy and modern infrastructure
+
+Legacy System Example:
+- A legacy server cannot communicate with other systems following a network infrastructure upgrade.
+
+Exclusions:
+- Confirmed physical network adapter failures belong to Hardware.
+- Authentication failures with otherwise functioning connectivity belong to Authentication.
+
+
+Component 4 - Security
+
+Routing Team: Security Operations
+
+Definition:
+- Issues involving actual or suspected security threats, vulnerabilities, unauthorized access or compromised systems.
+
+Classification Criteria:
+	- Malware infections
+	- Phishing attempts
+	- Suspected credential theft
+	- Unauthorized access
+	- Suspicious system activity
+	- Security vulnerabilities
+	- Suspected data breaches
+
+Legacy System Example:
+- An unsupported operating system is identified as having an unpatched security vulnerability.
+
+Exclusions:
+- Routine password resets without evidence of a security threat belong to Authentication.
+- Ordinary software errors without evidence of a security issue belong to Software.
+
+
+Component 5 - Hardware
+
+Routing Team: Hardware/Endpoint Support
+
+Definition:
+- Issues involving physical equipment and hardware components.
+
+Classification Criteria:
+	- Storage drive failures
+	- Memory failures
+	- Power supply failures
+	- Physical server faults
+	- Defective peripherals
+	- Overheating equipment
+	- Confirmed physical component failures
+
+Legacy System Example:
+	An older server experiences a storage drive failure, and replacement parts are difficult to obtain.
+
+Exclusions:
+- Application and operating system errors without evidence of hardware failure belong to Software.
+- Network communication failures without evidence of physical defects belong to Network & Connectivity.
+
+
+Component 6 - Software
+
+Routing Team: Application/Software Support
+
+Definition:
+- Issues involving application functionality, operating systems, software configurations and compatibility.
+
+Classification Criteria:
+	- Application crashes
+	- Software bugs
+	- Failed software updates
+	- Operating system errors
+	- Software configuration problems
+	- Compatibility issues
+	- Application performance problems
+
+Legacy System Example:
+A legacy application stops functioning after an operating system update.
+
+Exclusions:
+Confirmed hardware failures belong to Hardware.
+Authentication-specific failures belong to Authentication.
+Suspected malicious software activity belongs to Security.
+
+Overlapping Component Rules:
+	1. Select the component most strongly supported by the available evidence.
+	2. Prioritize suspected security incidents over routine authentication or software issues when credible security indicators are present.
+	3. Do not classify an incident solely according to the application or department affected.
+	4. Do not assume an underlying technical cause that has not been established.
+	5. If multiple components are equally plausible, request clarification or recommend manual review according to KB-03.
+	6. If an incident falls outside the six supported components, recommend manual review rather than forcing a classification.
+
+Expected Classification Output
+
+Component:
+Recommended Routing Team:
+Classification Justification:
