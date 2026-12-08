@@ -217,7 +217,7 @@ def route_ticket(tid: str):
 # --------------------------------------------------------------------------
 PAGES = ["Dashboard", "Submit Ticket", "Classification Results", "Team Queues",
          "Human Review Queue", "All Tickets", "Validation"]
-MODELS = list(dict.fromkeys([DEFAULT_MODEL, "gemini-3.5-flash", "gemini-3.6-flash",
+MODELS = list(dict.fromkeys([DEFAULT_MODEL, "gemini-3.5-flash-lite", "gemini-3.6-flash",
                              "gemini-3.7-flash", "gemini-3.1-flash-lite"]))
 ROUTABLE = [c for c in COMPONENTS if c != "Other"]
 api_key = get_api_key()

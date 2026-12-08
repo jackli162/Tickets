@@ -27,7 +27,7 @@ TEAM_MAP = {
 TEAMS = list(TEAM_MAP.values())
 MANUAL_REVIEW = "Manual Review"
 CONFIDENCE_THRESHOLD = 80
-DEFAULT_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_MODEL = "gemini-3.5-flash"
 FALLBACK_MODELS = ["gemini-3.1-flash-lite", "gemini-3.6-flash"]
 
 # --------------------------------------------------------------------------
@@ -55,6 +55,7 @@ def call_gemini(title: str, description: str, api_key: str, model: str = DEFAULT
     config = types.GenerateContentConfig(
         response_mime_type="application/json",
         temperature=0.1,
+        thinking_config=types.ThinkingConfig(thinking_level="LOW"),
     )
     last_error = None
     for m in [model] + [x for x in FALLBACK_MODELS if x != model]:
@@ -238,7 +239,11 @@ def classify_batch(tickets, api_key=None, model=DEFAULT_MODEL):
                           for t in tickets)
     prompt = build_prompt("See the ticket list below", listing) + BATCH_SUFFIX
     client = genai.Client(api_key=api_key)
-    config = types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1)
+    config = types.GenerateContentConfig(
+        response_mime_type="application/json",
+        temperature=0.1,
+        thinking_config=types.ThinkingConfig(thinking_level="LOW"),
+    )
     models = [model] + [m for m in globals().get("FALLBACK_MODELS", []) if m != model]
     last_error = None
     for m in models:
