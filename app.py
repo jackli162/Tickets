@@ -1,19 +1,19 @@
 """TicketFlows - AI-assisted service desk ticket routing (proof of concept)."""
 import html
 import os
-import time
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import pandas as pd
 import streamlit as st
+from streamlit.components.v1 import html as components_html
 
 import storage
 from classifier import (COMPONENTS, CONFIDENCE_THRESHOLD, DEFAULT_MODEL, MANUAL_REVIEW,
-                        SEVERITIES, SEVERITY_RANK, TEAMS, build_ticket, classify_ticket)
+                        SEVERITIES, SEVERITY_RANK, TEAM_MAP, TEAMS, build_ticket, classify_batch,
+                        classify_ticket)
 from sample_data import get_sample_tickets
 
-st.set_page_config(page_title="TicketFlows", page_icon="🎫", layout="wide")
+st.set_page_config(page_title="TicketFlows", layout="wide")
 
 # --------------------------------------------------------------------------
 # Styling
@@ -22,9 +22,24 @@ st.markdown("""
 <style>
 :root { --navy:#0b1f4d; --navy2:#16327a; --line:#dbe4f3; }
 .block-container { padding-top: 2rem; max-width: 1300px; }
-[data-testid="stSidebar"] { background: var(--navy); }
+[data-testid="stSidebar"] { background: linear-gradient(180deg, #0b1f4d 0%, #14337f 100%); }
 [data-testid="stSidebar"] * { color: #e8eefb; }
-[data-testid="stSidebar"] input { color: #0b1f4d !important; }
+[data-testid="stSidebar"] [role="radiogroup"] { gap: 4px; }
+[data-testid="stSidebar"] [role="radiogroup"] label { width: 100%; padding: 9px 12px; border-radius: 8px; cursor: pointer; }
+[data-testid="stSidebar"] [role="radiogroup"] label:hover { background: rgba(255,255,255,.10); }
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) { background: #1d4ed8; }
+[data-testid="stSidebar"] [role="radiogroup"] label > div:first-child:not(:has([data-testid="stMarkdownContainer"])) { display: none; }
+[data-testid="stSidebar"] .stButton button { background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.35); border-radius: 8px; width: 100%; }
+[data-testid="stSidebar"] .stButton button:hover { background: rgba(255,255,255,.22); border-color: #fff; }
+[data-testid="stSidebar"] .stButton button p { color: #fff; font-weight: 600; }
+[data-testid="stSidebar"] [data-testid="stExpander"] { border: 1px solid rgba(255,255,255,.30); border-radius: 8px; background: rgba(255,255,255,.06); }
+[data-testid="stSidebar"] [data-testid="stExpander"] details, [data-testid="stSidebar"] [data-testid="stExpander"] summary { background: transparent !important; }
+[data-testid="stSidebar"] [data-testid="stExpander"] summary:hover { background: rgba(255,255,255,.08) !important; }
+[data-testid="stSidebar"] [data-baseweb="select"] > div { background: rgba(255,255,255,.14) !important; border: 1px solid rgba(255,255,255,.45) !important; }
+[data-testid="stSidebar"] [data-baseweb="select"] * { color: #ffffff !important; opacity: 1 !important; }
+[data-testid="stSidebar"] [data-baseweb="select"] svg { fill: #ffffff !important; }
+.sb-status { display:flex; align-items:center; gap:8px; background:rgba(255,255,255,.08); border-radius:8px; padding:8px 12px; font-size:.85rem; margin:10px 0; }
+.sb-dot { width:9px; height:9px; border-radius:50%; display:inline-block; }
 h1, h2, h3 { color: var(--navy); }
 .tf-brand { font-size: 1.5rem; font-weight: 800; letter-spacing: .3px; }
 .tf-sub { font-size: .8rem; opacity: .75; margin-bottom: 1rem; }
@@ -61,16 +76,14 @@ if "last_ticket_id" not in st.session_state:
 tickets: list[dict] = st.session_state.tickets
 
 
-def get_api_key(sidebar_value: str) -> str:
-    if sidebar_value:
-        return sidebar_value.strip()
-    key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""
-    if not key:
-        try:
-            key = st.secrets.get("GEMINI_API_KEY", "")
-        except Exception:
-            key = ""
-    return key
+def get_api_key() -> str:
+    """Key comes from Streamlit secrets or an environment variable (never typed into the UI)."""
+    key = ""
+    try:
+        key = st.secrets.get("GEMINI_API_KEY", "")
+    except Exception:
+        pass
+    return key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""
 
 
 # --------------------------------------------------------------------------
@@ -84,21 +97,62 @@ def badge(sev: str) -> str:
     return f'<span class="badge badge-{esc(sev).lower()}">{esc(sev)}</span>'
 
 
+_TABLE_CSS = """
+body{margin:0;font-family:"Source Sans Pro",system-ui,sans-serif;font-size:14px;color:#0f1f3d;background:transparent}
+.wrap{border:1px solid #dbe4f3;border-radius:10px;background:#fff;overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th{background:#0b1f4d;color:#fff;text-align:left;padding:10px 12px;white-space:nowrap;cursor:pointer;user-select:none;position:sticky;top:0}
+th:hover{background:#16327a}
+th.asc::after{content:" \\25B2";font-size:10px}
+th.desc::after{content:" \\25BC";font-size:10px}
+td{padding:9px 12px;border-top:1px solid #edf1f9;vertical-align:top}
+tr:nth-child(even) td{background:#f7f9fd}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;color:#fff}
+.badge-critical{background:#dc2626}.badge-high{background:#f97316}
+.badge-medium{background:#eab308;color:#3b2f00}.badge-low{background:#16a34a}
+"""
+_TABLE_JS = """
+document.querySelectorAll('th').forEach(function(th){
+  th.addEventListener('click', function(){
+    var i = +th.dataset.i, tb = document.querySelector('tbody');
+    var asc = !th.classList.contains('asc');
+    document.querySelectorAll('th').forEach(function(h){h.classList.remove('asc','desc');});
+    th.classList.add(asc ? 'asc' : 'desc');
+    var rows = Array.from(tb.rows);
+    rows.sort(function(a,b){
+      var c = a.cells[i].dataset.s.localeCompare(b.cells[i].dataset.s, undefined, {numeric:true});
+      return asc ? c : -c;
+    });
+    rows.forEach(function(r){tb.appendChild(r);});
+  });
+});
+"""
+
+
 def html_table(rows: list[dict], columns: list[tuple[str, str]], empty="No tickets to show."):
-    """columns = [(header, key)]; the 'severity' key renders as a colored badge."""
+    """Sortable table: click any column header. columns = [(header, key)]; 'severity' renders as a badge."""
     if not rows:
         st.info(empty)
         return
-    head = "".join(f"<th>{esc(h)}</th>" for h, _ in columns)
-    body = ""
+    head = "".join(f'<th data-i="{i}" title="Click to sort">{esc(h)}</th>' for i, (h, _) in enumerate(columns))
+    body, height = "", 48
     for r in rows:
-        cells = ""
+        cells, longest = "", 0
         for _, key in columns:
             val = r.get(key, "")
-            cells += f"<td>{badge(val) if key == 'severity' else esc(val)}</td>"
+            sort_val = SEVERITY_RANK.get(val, 9) if key == "severity" else str(val if val is not None else "").lower()
+            shown = badge(val) if key == "severity" else esc(val)
+            longest = max(longest, len(str(val)))
+            cells += f'<td data-s="{esc(sort_val)}">{shown}</td>'
         body += f"<tr>{cells}</tr>"
-    st.markdown(f'<div class="tf-wrap"><table class="tf"><tr>{head}</tr>{body}</table></div>',
-                unsafe_allow_html=True)
+        height += 38 + 19 * (longest // 60)
+    doc = (f"<style>{_TABLE_CSS}</style><div class='wrap'><table><thead><tr>{head}</tr></thead>"
+           f"<tbody>{body}</tbody></table></div><script>{_TABLE_JS}</script>")
+    h = min(height, 620)
+    if hasattr(st, "iframe"):          # newer Streamlit
+        st.iframe(doc, height=h)
+    else:                              # older Streamlit
+        components_html(doc, height=h, scrolling=True)
 
 
 def metric_card(label: str, value, css: str = ""):
@@ -127,6 +181,8 @@ def render_result(t: dict):
   <div class="k">Justification</div><ul style="margin:4px 0 0 18px">{bullets}</ul>
 </div>""", unsafe_allow_html=True)
     st.progress(t["confidence"] / 100)
+    if t.get("human_routed"):
+        st.info(f"Routed by a technician. The AI had suggested {t.get('ai_component')} / {t.get('ai_severity')}.")
     if t["review_reason"]:
         qs = ""
         if t["needs_clarification"]:
@@ -142,28 +198,44 @@ def tickets_df(rows) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=cols)
 
 
+
+def route_ticket(tid: str):
+    """Technician decision from the Human Review Queue."""
+    t = next(x for x in st.session_state.tickets if x["ticket_id"] == tid)
+    comp, sev = st.session_state[f"rc_{tid}"], st.session_state[f"rs_{tid}"]
+    t["ai_component"], t["ai_severity"] = t["component"], t["severity"]
+    t["review_reason_original"] = t["review_reason"]
+    t.update(component=comp, severity=sev, routing_team=TEAM_MAP[comp], assigned_team=TEAM_MAP[comp],
+             review_reason="", needs_clarification=False, status="Routed by Technician",
+             human_routed=True, routed_at=datetime.now().isoformat(timespec="seconds"))
+    storage.save_tickets(st.session_state.tickets)
+    st.toast(f"{tid} routed to {TEAM_MAP[comp]}")
+
+
 # --------------------------------------------------------------------------
 # Sidebar
 # --------------------------------------------------------------------------
 PAGES = ["Dashboard", "Submit Ticket", "Classification Results", "Team Queues",
          "Human Review Queue", "All Tickets", "Validation"]
+MODELS = list(dict.fromkeys([DEFAULT_MODEL, "gemini-3.5-flash", "gemini-3.6-flash",
+                             "gemini-3.7-flash", "gemini-3.1-flash-lite"]))
+ROUTABLE = [c for c in COMPONENTS if c != "Other"]
+api_key = get_api_key()
 
 with st.sidebar:
-    st.markdown('<div class="tf-brand">🎫 TicketFlows</div>'
+    st.markdown('<div class="tf-brand">TicketFlows</div>'
                 '<div class="tf-sub">AI-assisted ticket routing &middot; PoC</div>', unsafe_allow_html=True)
     page = st.radio("Navigation", PAGES, label_visibility="collapsed")
     st.divider()
-    key_input = st.text_input("Gemini API key", type="password",
-                              help="Or set the GEMINI_API_KEY environment variable.")
-    model_name = st.text_input("Model", value=DEFAULT_MODEL)
-    api_key = get_api_key(key_input)
-    if api_key:
-        st.success("Gemini connected")
-    else:
-        st.warning("No API key: using offline demo mode (keyword heuristic, not AI).")
-    if st.button("Reset to sample data"):
+    dot, text = ("#22c55e", "Gemini connected") if api_key else ("#f59e0b", "Offline demo mode")
+    st.markdown(f'<div class="sb-status"><span class="sb-dot" style="background:{dot}"></span>{text}</div>',
+                unsafe_allow_html=True)
+    with st.expander("AI settings"):
+        model_name = st.selectbox("Model", MODELS)
+    if st.button("Reset demo data"):
         st.session_state.tickets = storage.reset_tickets()
         st.session_state.last_ticket_id = None
+        st.session_state.pop("validation", None)
         st.rerun()
 
 # --------------------------------------------------------------------------
@@ -259,17 +331,42 @@ elif page == "Team Queues":
 
 elif page == "Human Review Queue":
     st.title("Human Review Queue")
-    st.caption(f"Tickets with confidence below {CONFIDENCE_THRESHOLD}% or insufficient information.")
-    rows = sort_by_severity([t for t in tickets if in_review(t)])
-    st.markdown(f"**{len(rows)}** ticket(s) awaiting human review")
-    html_table(rows, [("Ticket ID", "ticket_id"), ("Title", "title"), ("Reason for Review", "review_reason"),
-                      ("Confidence", "confidence"), ("Recommended Team", "routing_team")],
-               empty="Nothing needs review.")
-    for t in rows:
-        if t["needs_clarification"]:
-            with st.expander(f"{t['ticket_id']}: questions for the requester"):
+    st.caption(f"Tickets with confidence below {CONFIDENCE_THRESHOLD}% or insufficient information. "
+               "Open a ticket, review the AI's notes, then route it to the right component.")
+    pending = sort_by_severity([t for t in tickets if in_review(t)])
+    done = [t for t in tickets if t.get("human_routed")]
+    st.markdown(f"**{len(pending)}** awaiting review &nbsp;&middot;&nbsp; **{len(done)}** routed by technicians")
+    if not pending:
+        st.success("The review queue is clear.")
+    for t in pending:
+        tid = t["ticket_id"]
+        with st.expander(f"{tid}  ·  {t['title']}  ·  {t['severity']}  ·  AI confidence {t['confidence']}%"):
+            st.markdown("**Ticket description**")
+            st.write(t["description"])
+            st.markdown(f'<div class="tf-banner"><b>Why it is here:</b> {esc(t["review_reason"])}</div>',
+                        unsafe_allow_html=True)
+            st.markdown(f"**AI suggestion:** {esc(t['component'])} / {esc(t['severity'])} "
+                        f"&rarr; {esc(t['routing_team'])}")
+            for r in t["reasoning"]:
+                st.markdown(f"- {r}")
+            if t["needs_clarification"]:
+                st.markdown("**Questions for the requester:**")
                 for q in t["clarification_questions"]:
                     st.markdown(f"- {q}")
+            st.markdown("---")
+            c1, c2, c3 = st.columns([2, 2, 1])
+            default = ROUTABLE.index(t["component"]) if t["component"] in ROUTABLE else 0
+            comp = c1.selectbox("Route to component", ROUTABLE, index=default, key=f"rc_{tid}")
+            c2.selectbox("Severity", SEVERITIES, index=SEVERITIES.index(t["severity"]), key=f"rs_{tid}")
+            c3.write("")
+            c3.write("")
+            c3.button("Route ticket", key=f"route_{tid}", type="primary", on_click=route_ticket, args=(tid,))
+            st.caption(f"Will be assigned to: **{TEAM_MAP[comp]}**")
+    if done:
+        st.subheader("Routed by technicians")
+        rows = [{**t, "ai_suggestion": f"{t.get('ai_component')} / {t.get('ai_severity')}"} for t in done]
+        html_table(rows, [("Ticket ID", "ticket_id"), ("Title", "title"), ("AI suggested", "ai_suggestion"),
+                          ("Routed to", "component"), ("Severity", "severity"), ("Team", "assigned_team")])
 
 elif page == "All Tickets":
     st.title("All Tickets & Classification History")
@@ -289,44 +386,48 @@ elif page == "All Tickets":
                        file_name="ticketflows_tickets.csv", mime="text/csv")
 
 elif page == "Validation":
-    st.title("Validation: Success Criteria")
-    st.caption("Runs the 12 sample tickets through the classifier in parallel and scores the results "
-               "against the expected answer key. Dashboard data is not modified.")
+    st.title("Validation")
+    samples = get_sample_tickets()
+    total = len(samples)
+    st.caption(f"Sends all {total} sample tickets to the AI in a single request and scores the answers against "
+               "the expected component and severity. Dashboard data is not modified.")
     if not api_key:
-        st.warning("No Gemini API key set. This run would use the offline keyword heuristic, not the AI model.")
-    if st.button("Run validation on 12 test tickets", type="primary"):
-        samples = get_sample_tickets()
+        st.warning("No Gemini key configured: this would use the offline keyword heuristic, not the AI model.")
 
-        def run(t):
-            try:
-                res, _, _ = classify_ticket(t["title"], t["description"], api_key, model_name)
-                return res, None
-            except Exception as e:
-                return None, str(e)
+    b1, b2, _ = st.columns([2, 1, 3])
+    if b1.button(f"Run validation on {total} tickets", type="primary"):
+        payload = [{"ticket_id": t["ticket_id"], "title": t["title"], "description": t["description"]} for t in samples]
+        try:
+            with st.spinner("Classifying all tickets in one request..."):
+                by_id, elapsed = classify_batch(payload, api_key, model_name)
+            st.session_state.validation = {"by_id": by_id, "elapsed": elapsed}
+        except Exception as e:
+            st.session_state.pop("validation", None)
+            st.error(f"Validation failed: {str(e)[:300]}")
+    if b2.button("Clear"):
+        st.session_state.pop("validation", None)
+        st.rerun()
 
-        with st.spinner("Classifying 12 tickets..."):
-            start = time.perf_counter()
-            with ThreadPoolExecutor(max_workers=12) as pool:
-                outcomes = list(pool.map(run, samples))
-            elapsed = time.perf_counter() - start
-
+    v = st.session_state.get("validation")
+    if v:
         rows, correct = [], 0
-        for t, (res, err) in zip(samples, outcomes):
+        for t in samples:
+            res = v["by_id"].get(t["ticket_id"])
+            exp = f"{t['expected_component']} / {t['expected_severity']}"
             if res is None:
-                rows.append({"ticket_id": t["ticket_id"], "title": t["title"], "severity": "",
-                             "expected": f"{t['expected_component']} / {t['expected_severity']}",
-                             "predicted": f"ERROR: {err}", "result": "✗"})
+                rows.append({"ticket_id": t["ticket_id"], "title": t["title"], "expected": exp,
+                             "predicted": "No result returned", "result": "✗"})
                 continue
             ok = res["component"] == t["expected_component"] and res["severity"] == t["expected_severity"]
             correct += ok
-            rows.append({"ticket_id": t["ticket_id"], "title": t["title"], "severity": res["severity"],
-                         "expected": f"{t['expected_component']} / {t['expected_severity']}",
+            rows.append({"ticket_id": t["ticket_id"], "title": t["title"], "expected": exp,
                          "predicted": f"{res['component']} / {res['severity']} ({res['confidence']}%)",
                          "result": "✓" if ok else "✗"})
+        target = round(total * 10 / 12)
+        passed = correct >= target and v["elapsed"] < 20
         c = st.columns(3)
-        with c[0]: metric_card("Correct (target ≥ 10 of 12)", f"{correct} / 12", "low" if correct >= 10 else "critical")
-        with c[1]: metric_card("Total time (target < 20 s)", f"{elapsed:.1f} s", "low" if elapsed < 20 else "critical")
-        with c[2]: metric_card("Criteria", "PASS" if correct >= 10 and elapsed < 20 else "NOT MET",
-                               "low" if correct >= 10 and elapsed < 20 else "critical")
+        with c[0]: metric_card(f"Correct (target {target}+ of {total})", f"{correct} / {total}", "low" if correct >= target else "critical")
+        with c[1]: metric_card("Total time (target under 20 s)", f"{v['elapsed']:.1f} s", "low" if v["elapsed"] < 20 else "critical")
+        with c[2]: metric_card("Success criteria", "MET" if passed else "NOT MET", "low" if passed else "critical")
         html_table(rows, [("Ticket ID", "ticket_id"), ("Title", "title"), ("Expected (component / severity)", "expected"),
-                          ("Predicted", "predicted"), ("Match", "result")])
+                          ("AI result", "predicted"), ("Match", "result")])

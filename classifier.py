@@ -212,3 +212,49 @@ def build_ticket(ticket_id: str, title: str, description: str, result: dict,
         "engine": engine,
         "source": source,
     }
+
+
+BATCH_SUFFIX = """
+
+BATCH MODE OVERRIDE (applies to this request only):
+The ticket section above contains several tickets, each labeled with its ticket ID in square brackets.
+Process every ticket independently, using only its own text. Instead of one JSON object, return ONE JSON
+array containing one object per ticket, in the same order. Each object uses exactly the fields described in
+the OUTPUT FORMAT section and also includes "ticket_id" (the label in square brackets).
+No markdown, no code fences, no extra text."""
+
+
+def classify_batch(tickets, api_key=None, model=DEFAULT_MODEL):
+    """tickets = [{'ticket_id','title','description'}]. Returns ({ticket_id: result}, seconds)."""
+    start = time.perf_counter()
+    if not api_key:
+        out = {t["ticket_id"]: normalize(call_offline(t["title"], t["description"])) for t in tickets}
+        return out, round(time.perf_counter() - start, 2)
+
+    from google import genai
+    from google.genai import types
+
+    listing = "\n\n".join(f"[{t['ticket_id']}]\nTitle: {t['title']}\nDescription: {t['description']}"
+                          for t in tickets)
+    prompt = build_prompt("See the ticket list below", listing) + BATCH_SUFFIX
+    client = genai.Client(api_key=api_key)
+    config = types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1)
+    models = [model] + [m for m in globals().get("FALLBACK_MODELS", []) if m != model]
+    last_error = None
+    for m in models:
+        for attempt in range(2):
+            try:
+                resp = client.models.generate_content(model=m, contents=prompt, config=config)
+                data = _extract_json(resp.text)
+                if isinstance(data, dict):
+                    data = next((v for v in data.values() if isinstance(v, list)), [data])
+                out = {str(item.get("ticket_id", "")).strip("[] "): normalize(item) for item in data}
+                return out, round(time.perf_counter() - start, 2)
+            except Exception as e:
+                last_error = e
+                busy = any(x in str(e) for x in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"))
+                if busy and attempt == 0:
+                    time.sleep(1.5)
+                    continue
+                break
+    raise last_error
