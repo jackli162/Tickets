@@ -1,4 +1,4 @@
-"""TicketFlows - AI-assisted service desk ticket routing (proof of concept)."""
+"""Ticket Routing and Prioritization Dashboard - AI-assisted service desk ticket routing (proof of concept)."""
 import html
 import os
 from datetime import datetime
@@ -13,7 +13,7 @@ from classifier import (COMPONENTS, CONFIDENCE_THRESHOLD, DEFAULT_MODEL, MANUAL_
                         classify_ticket)
 from sample_data import get_sample_tickets
 
-st.set_page_config(page_title="TicketFlows", layout="wide")
+st.set_page_config(page_title="Ticket Routing and Prioritization Dashboard", layout="wide")
 
 # --------------------------------------------------------------------------
 # Styling
@@ -223,7 +223,7 @@ ROUTABLE = [c for c in COMPONENTS if c != "Other"]
 api_key = get_api_key()
 
 with st.sidebar:
-    st.markdown('<div class="tf-brand">TicketFlows</div>'
+    st.markdown('<div class="tf-brand">Ticket Routing and Prioritization Dashboard </div>'
                 '<div class="tf-sub">AI-assisted ticket routing &middot; PoC</div>', unsafe_allow_html=True)
     page = st.radio("Navigation", PAGES, label_visibility="collapsed")
     st.divider()
@@ -270,7 +270,7 @@ if page == "Dashboard":
 
 elif page == "Submit Ticket":
     st.title("Submit Ticket")
-    st.caption("Describe the issue and TicketFlows will classify, prioritize, and route it.")
+    st.caption("Describe the issue and the dashboard will classify, prioritize, and route it.")
 
     def load_example(title, desc):
         st.session_state.title_in, st.session_state.desc_in = title, desc

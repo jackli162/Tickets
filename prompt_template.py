@@ -10,7 +10,7 @@ def load_knowledge():
 
 KNOWLEDGE = load_knowledge()
 
-"""Dedicated prompt template for TicketFlows ticket classification.
+"""Dedicated prompt template for ticket classification.
 
 The placeholders <<TITLE>> and <<DESCRIPTION>> are swapped in by
 `build_prompt()`. (Plain replacement is used instead of str.format because
