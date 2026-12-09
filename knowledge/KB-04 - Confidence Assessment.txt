@@ -1,0 +1,96 @@
+KB-04 - Confidence Assessment
+
+
+Purpose:
+- Define how the confidence level and confidence score are determined for each ticket.
+- Map each confidence level to a decision outcome defined in KB-03.1.
+
+What Confidence Measures:
+- Confidence reflects how reliably the ticket text supports a component (KB-01), a severity (KB-02) and a routing recommendation.
+- Confidence is based only on information in the ticket and any clarification reply. Do not assume missing details.
+- Confidence is independent of severity. Low confidence does not mean low severity, and a Critical incident can be assessed with high confidence.
+- Do not raise confidence because a ticket contains technical keywords. Judge the actual evidence (KB-01 rule: do not classify solely by keywords).
+
+
+Confidence Level 1 - High (score 80 to 100)
+
+Decision Outcome:
+- CLASSIFIED
+
+Criteria (all must apply):
+    - The ticket clearly points to ONE component under KB-01.
+    - There is enough information to select a severity under KB-02 (impact, urgency, number of affected users or workaround status can be reasonably judged).
+    - No conflicting details and no missing key information.
+
+Score Guide:
+- 90 to 100: symptoms and impact are explicit.
+- 80 to 89: component and severity are reasonable, with minor gaps that do not change the recommendation.
+
+Action:
+- Provide component, severity, routing team and a short justification for technician approval.
+
+
+Confidence Level 2 - Medium (score 50 to 79)
+
+Decision Outcome:
+- CLARIFICATION REQUIRED
+
+Criteria (any may apply):
+    - Vague symptom, such as "it is broken", "cannot access my stuff" or "system error".
+    - The component is partly clear but cannot be confirmed (for example "my laptop will not connect" could be Network, Hardware or Authentication).
+    - The component is clear, but scope, impact or urgency is not stated, so severity cannot be selected reliably (for example "the application is crashing" for one user with a workaround versus a whole department).
+    - The affected system, application or device is not identified.
+
+Action:
+- Set needs_clarification to true and ask 1 to 3 short questions about the specific missing information (KB-03.1).
+- Never ask for passwords, authentication codes or other credentials.
+- Give a preliminary component and severity only when the evidence supports them, and treat them as unconfirmed.
+
+
+Confidence Level 3 - Low (score 0 to 49)
+
+Decision Outcome:
+- MANUAL REVIEW REQUIRED
+
+Criteria (any may apply):
+    - The ticket fits two or more components equally and clarification would not resolve it.
+    - Details in the ticket conflict with each other.
+    - The ticket is still unclear after one round of clarification.
+    - The incident falls outside the six supported components.
+    - A suspected security incident or major outage has unclear scope. Do not wait for clarification; recommend immediate human attention (KB-03.1).
+
+Action:
+- Set needs_clarification to false and do not ask further questions.
+- Explain in the reasoning why a technician is needed.
+- Give possible components and a preliminary severity only when supported by the ticket.
+
+
+Scoring Rules:
+
+    1. Decide the confidence level first, then choose a score inside that level's range.
+    2. Do not score 80 or above when a key detail needed for component or severity is missing.
+    3. After a clarification reply, reassess using the original ticket plus the reply. If the result is still below 80, choose MANUAL REVIEW REQUIRED (score 0 to 49). Do not ask for clarification a second time.
+    4. A ticket that mentions a security topic is not automatically low confidence. Low confidence applies when credible security indicators exist but the scope or evidence is unclear.
+    5. Confidence must not be used to adjust severity, and severity must not be used to adjust confidence.
+
+
+Examples (for calibration only):
+
+    - "My keyboard stopped working after a coffee spill. I am using a spare keyboard for now."
+      Hardware, one user, workaround exists. High confidence, CLASSIFIED.
+
+    - "The printer is not working."
+      Printer could be Hardware, Network or Software. Device, error and scope unknown. Medium confidence, CLARIFICATION REQUIRED.
+
+    - "The accounting application keeps crashing."
+      Component is clearly Software, but the number of users and the impact are unknown. Medium confidence, CLARIFICATION REQUIRED.
+
+    - "My Wi-Fi drops, my password stopped working and the app freezes."
+      Overlaps Network, Authentication and Software with no way to separate them. Low confidence, MANUAL REVIEW REQUIRED.
+
+    - "Some of my files have strange names and I think someone else was logged in."
+      Possible security incident with unclear scope. Low confidence, MANUAL REVIEW REQUIRED with immediate attention.
+
+
+Output Notes:
+- In the JSON output, give the score in "confidence" and the justification in "reasoning".

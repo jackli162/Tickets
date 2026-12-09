@@ -39,6 +39,7 @@ st.markdown("""
 [data-testid="stSidebar"] [data-baseweb="select"] * { color: #ffffff !important; opacity: 1 !important; }
 [data-testid="stSidebar"] [data-baseweb="select"] svg { fill: #ffffff !important; }
 .sb-status { display:flex; align-items:center; gap:8px; background:rgba(255,255,255,.08); border-radius:8px; padding:8px 12px; font-size:.85rem; margin:10px 0; }
+.sb-label { font-size:.72rem; text-transform:uppercase; letter-spacing:.8px; opacity:.7; margin:6px 0 2px 2px; }
 .sb-dot { width:9px; height:9px; border-radius:50%; display:inline-block; }
 h1, h2, h3 { color: var(--navy); }
 .tf-brand { font-size: 1.5rem; font-weight: 800; letter-spacing: .3px; }
@@ -164,8 +165,12 @@ def sort_by_severity(rows):
     return sorted(rows, key=lambda t: (SEVERITY_RANK.get(t["severity"], 9), t["created_at"]))
 
 
+STATUSES = ["Open", "In Progress", "Resolved"]
+
+
 def in_review(t) -> bool:
-    return bool(t.get("review_reason"))
+    """Flagged for a human and not yet closed out."""
+    return bool(t.get("review_reason")) and t.get("status") != "Resolved"
 
 
 def render_result(t: dict):
@@ -188,8 +193,11 @@ def render_result(t: dict):
         if t["needs_clarification"]:
             qs = "<br><b>Questions for the requester:</b><ul>" + "".join(
                 f"<li>{esc(q)}</li>" for q in t["clarification_questions"]) + "</ul>"
-        st.markdown(f'<div class="tf-banner"><b>Sent to Manual Review.</b> {esc(t["review_reason"])}{qs}</div>',
+        head = "Waiting for more information." if t["needs_clarification"] else "Sent to Manual Review."
+        st.markdown(f'<div class="tf-banner"><b>{head}</b> {esc(t["review_reason"])}{qs}</div>',
                     unsafe_allow_html=True)
+    for h in t.get("clarification_history", []):
+        st.markdown(f"**Clarification provided ({esc(h['at'])}):** {esc(h['reply'])}")
 
 
 def tickets_df(rows) -> pd.DataFrame:
@@ -197,6 +205,69 @@ def tickets_df(rows) -> pd.DataFrame:
             "confidence", "status", "review_reason", "created_at", "source"]
     return pd.DataFrame(rows, columns=cols)
 
+
+
+def outcome_of(res: dict) -> str:
+    """Decision outcome (KB-03.1) implied by a classification result."""
+    if res["needs_clarification"]:
+        return "CLARIFICATION"
+    if res["confidence"] < CONFIDENCE_THRESHOLD or res["component"] == "Other":
+        return "MANUAL REVIEW"
+    return "CLASSIFIED"
+
+
+def reassess(t: dict, reply: str):
+    """Re-run the AI on the original ticket plus the requester's answers (KB-03.1 workflow)."""
+    questions = "\n".join(f"- {q}" for q in t["clarification_questions"])
+    combined = (f"{t['description']}\n\n--- Clarification ---\nQuestions asked:\n{questions}\n"
+                f"Requester reply: {reply.strip()}")
+    result, latency, engine = classify_ticket(t["title"], combined, api_key, model_name)
+    still_unclear = result["needs_clarification"]
+    if still_unclear:  # one round only: unresolved after clarification -> manual review
+        result["needs_clarification"], result["clarification_questions"] = False, []
+        result["confidence"] = min(result["confidence"], 49)
+    new = build_ticket(t["ticket_id"], t["title"], t["description"], result,
+                       created_at=datetime.fromisoformat(t["created_at"]), latency=latency,
+                       engine=engine, source=t["source"])
+    if still_unclear:
+        new["review_reason"] = "Still unclear after clarification: technician review required"
+        new["status"] = "Needs Review"
+    for k in ("summary", "component", "severity", "routing_team", "confidence", "reasoning",
+              "needs_clarification", "clarification_questions", "assigned_team", "review_reason",
+              "status", "latency_s", "engine"):
+        t[k] = new[k]
+    t.setdefault("clarification_history", []).append(
+        {"reply": reply.strip(), "at": datetime.now().strftime("%Y-%m-%d %H:%M")})
+    storage.save_tickets(st.session_state.tickets)
+    st.session_state.flash = (f"{t['ticket_id']} re-analyzed with the additional information: "
+                              + ("still unclear, sent to Manual Review." if still_unclear
+                                 else "result updated."))
+
+
+def clarification_form(t: dict, ctx: str):
+    """Text box where the requester (or technician) supplies the missing information."""
+    if not t["needs_clarification"]:
+        return
+    st.markdown("**Provide the missing information**")
+    reply = st.text_area("Your answers to the questions above", key=f"cr_{ctx}_{t['ticket_id']}",
+                         placeholder="Answer the questions in a sentence or two. Never include passwords or codes.")
+    if st.button("Submit clarification", key=f"cb_{ctx}_{t['ticket_id']}", type="primary"):
+        if not reply.strip():
+            st.warning("Please enter some information first.")
+        else:
+            try:
+                with st.spinner("Re-analyzing with the additional information..."):
+                    reassess(t, reply)
+                st.rerun()
+            except Exception as e:
+                st.error(f"Re-analysis failed: {e}")
+
+
+def update_status(tid: str):
+    t = next(x for x in st.session_state.tickets if x["ticket_id"] == tid)
+    t["status"] = st.session_state[f"status_new_{tid}"]
+    storage.save_tickets(st.session_state.tickets)
+    st.toast(f"{tid} status set to {t['status']}")
 
 
 def route_ticket(tid: str):
@@ -217,21 +288,33 @@ def route_ticket(tid: str):
 # --------------------------------------------------------------------------
 PAGES = ["Dashboard", "Submit Ticket", "Classification Results", "Team Queues",
          "Human Review Queue", "All Tickets", "Validation"]
-MODELS = list(dict.fromkeys([DEFAULT_MODEL, "gemini-3.5-flash-lite", "gemini-3.6-flash",
-                             "gemini-3.7-flash", "gemini-3.1-flash-lite"]))
 ROUTABLE = [c for c in COMPONENTS if c != "Other"]
 api_key = get_api_key()
 
+
+def get_model_name() -> str:
+    """Optional override: GEMINI_MODEL in secrets or the environment; otherwise DEFAULT_MODEL."""
+    name = ""
+    try:
+        name = st.secrets.get("GEMINI_MODEL", "")
+    except Exception:
+        pass
+    return name or os.getenv("GEMINI_MODEL") or DEFAULT_MODEL
+
+
+MODELS = list(dict.fromkeys([get_model_name(), "gemini-3.5-flash", "gemini-3.6-flash",
+                             "gemini-3.7-flash", "gemini-3.1-flash-lite"]))
+
 with st.sidebar:
-    st.markdown('<div class="tf-brand">Ticket Routing and Prioritization Dashboard </div>'
-                '<div class="tf-sub">AI-assisted ticket routing &middot; PoC</div>', unsafe_allow_html=True)
+    st.markdown('<div class="tf-brand">Ticket Routing and Prioritization Dashboard</div>'
+                '<div class="tf-sub">AI-assisted ticket routing</div>', unsafe_allow_html=True)
     page = st.radio("Navigation", PAGES, label_visibility="collapsed")
     st.divider()
     dot, text = ("#22c55e", "Gemini connected") if api_key else ("#f59e0b", "Offline demo mode")
     st.markdown(f'<div class="sb-status"><span class="sb-dot" style="background:{dot}"></span>{text}</div>',
                 unsafe_allow_html=True)
-    with st.expander("AI settings"):
-        model_name = st.selectbox("Model", MODELS)
+    st.markdown('<div class="sb-label">AI model</div>', unsafe_allow_html=True)
+    model_name = st.radio("AI model", MODELS, label_visibility="collapsed", key="model_choice")
     if st.button("Reset demo data"):
         st.session_state.tickets = storage.reset_tickets()
         st.session_state.last_ticket_id = None
@@ -241,6 +324,13 @@ with st.sidebar:
 # --------------------------------------------------------------------------
 # Pages
 # --------------------------------------------------------------------------
+if page != "Submit Ticket":
+    st.session_state.pop("submit_panel", None)
+    st.session_state.pop("submit_note", None)
+flash = st.session_state.pop("flash", None)
+if flash:
+    st.success(flash)
+
 if page == "Dashboard":
     st.title("Dashboard")
     counts = {s: sum(t["severity"] == s for t in tickets) for s in SEVERITIES}
@@ -270,17 +360,27 @@ if page == "Dashboard":
 
 elif page == "Submit Ticket":
     st.title("Submit Ticket")
-    st.caption("Describe the issue and the dashboard will classify, prioritize, and route it.")
+    st.caption("Describe the issue and Ticket Routing and Prioritization Dashboard will classify, prioritize, and route it.")
 
     def load_example(title, desc):
         st.session_state.title_in, st.session_state.desc_in = title, desc
 
-    ex1, ex2, _ = st.columns([1, 1, 3])
-    ex1.button("Try: detailed ticket", on_click=load_example, args=(
+    st.markdown("**Load an example**")
+    ex = st.columns(4)
+    ex[0].button("Detailed ticket", on_click=load_example, args=(
         "Printer jammed for entire finance floor",
         "The shared printer on floor 3 has a paper jam error and now shows offline for all 25 finance staff. "
-        "Payroll checks must be printed today."))
-    ex2.button("Try: vague ticket", on_click=load_example, args=("Computer broken", "It's not working."))
+        "Payroll checks must be printed today."), use_container_width=True)
+    ex[1].button("Office outage", on_click=load_example, args=(
+        "Entire office lost network access",
+        "Our entire office has lost network access, and employees cannot access shared drives or online systems."),
+        use_container_width=True)
+    ex[2].button("Unclear program issue", on_click=load_example, args=(
+        "Work program not working properly",
+        "The program I use for work hasn't been working properly lately. Some features don't seem to respond, "
+        "and I'm not sure what's causing the problem."), use_container_width=True)
+    ex[3].button("Vague ticket", on_click=load_example, args=("Computer broken", "It's not working."),
+                 use_container_width=True)
 
     with st.form("ticket_form"):
         title = st.text_input("Ticket Title", key="title_in")
@@ -299,10 +399,17 @@ elif page == "Submit Ticket":
                 tickets.append(t)
                 storage.save_tickets(tickets)
                 st.session_state.last_ticket_id = t["ticket_id"]
-                st.success(f"{t['ticket_id']} analyzed in {latency}s using {engine}.")
-                render_result(t)
+                st.session_state.submit_panel = t["ticket_id"]
+                st.session_state.submit_note = f"{t['ticket_id']} analyzed in {latency}s using {engine}."
             except Exception as e:  # network, bad key, bad JSON...
                 st.error(f"Classification failed: {e}")
+
+    pid = st.session_state.get("submit_panel")
+    panel = next((x for x in tickets if x["ticket_id"] == pid), None) if pid else None
+    if panel:
+        st.success(st.session_state.get("submit_note", ""))
+        render_result(panel)
+        clarification_form(panel, "sub")
 
 elif page == "Classification Results":
     st.title("Classification Results")
@@ -317,6 +424,7 @@ elif page == "Classification Results":
         with st.expander("Original ticket description"):
             st.write(t["description"])
         render_result(t)
+        clarification_form(t, "res")
 
 elif page == "Team Queues":
     st.title("Team Queues")
@@ -328,6 +436,17 @@ elif page == "Team Queues":
     if team == MANUAL_REVIEW:
         cols.insert(4, ("Recommended Team", "routing_team"))
     html_table(rows, cols, empty="Queue is empty.")
+    if rows:
+        st.subheader("Update ticket status")
+        c1, c2, c3 = st.columns([3, 2, 1])
+        tid = c1.selectbox("Ticket", [t["ticket_id"] for t in rows], key=f"status_tkt_{team}",
+                           format_func=lambda i: f"{i} - {next(t['title'] for t in rows if t['ticket_id'] == i)}")
+        cur = next(t for t in rows if t["ticket_id"] == tid)["status"]
+        options = STATUSES + ([cur] if cur not in STATUSES else [])
+        c2.selectbox("New status", options, index=options.index(cur), key=f"status_new_{tid}")
+        c3.write("")
+        c3.write("")
+        c3.button("Update status", key=f"status_btn_{tid}", type="primary", on_click=update_status, args=(tid,))
 
 elif page == "Human Review Queue":
     st.title("Human Review Queue")
@@ -353,6 +472,9 @@ elif page == "Human Review Queue":
                 st.markdown("**Questions for the requester:**")
                 for q in t["clarification_questions"]:
                     st.markdown(f"- {q}")
+                clarification_form(t, "rev")
+            for h in t.get("clarification_history", []):
+                st.markdown(f"**Clarification provided ({esc(h['at'])}):** {esc(h['reply'])}")
             st.markdown("---")
             c1, c2, c3 = st.columns([2, 2, 1])
             default = ROUTABLE.index(t["component"]) if t["component"] in ROUTABLE else 0
@@ -387,10 +509,16 @@ elif page == "All Tickets":
 
 elif page == "Validation":
     st.title("Validation")
-    samples = get_sample_tickets()
+    all_samples = get_sample_tickets()
+    SETS = {"Team test tickets (TF-1013 to TF-1024)": "team",
+            "Original samples (TF-1001 to TF-1012)": "original",
+            "All tickets": None}
+    set_label = st.radio("Test set", list(SETS), horizontal=True)
+    samples = [t for t in all_samples if SETS[set_label] in (None, t["test_set"])]
     total = len(samples)
-    st.caption(f"Sends all {total} sample tickets to the AI in a single request and scores the answers against "
-               "the expected component and severity. Dashboard data is not modified.")
+    st.caption(f"Sends the {total} selected tickets to the AI in a single request and checks the decision "
+               "outcome (classified, clarification or manual review) against the answer key. For classified "
+               "tickets the component and severity must also match. Dashboard data is not modified.")
     if not api_key:
         st.warning("No Gemini key configured: this would use the offline keyword heuristic, not the AI model.")
 
@@ -400,7 +528,7 @@ elif page == "Validation":
         try:
             with st.spinner("Classifying all tickets in one request..."):
                 by_id, elapsed = classify_batch(payload, api_key, model_name)
-            st.session_state.validation = {"by_id": by_id, "elapsed": elapsed}
+            st.session_state.validation = {"by_id": by_id, "elapsed": elapsed, "set": set_label}
         except Exception as e:
             st.session_state.pop("validation", None)
             st.error(f"Validation failed: {str(e)[:300]}")
@@ -409,25 +537,36 @@ elif page == "Validation":
         st.rerun()
 
     v = st.session_state.get("validation")
-    if v:
-        rows, correct = [], 0
+    if v and v.get("set") != set_label:
+        st.info("Results shown are for a different test set. Click Run validation to test this one.")
+    elif v:
+        def label(outcome, comp=None, sev=None, conf=None):
+            text = f"CLASSIFIED: {comp} / {sev}" if outcome == "CLASSIFIED" else outcome
+            return f"{text} ({conf}%)" if conf is not None else text
+
+        rows, correct, outcome_ok = [], 0, 0
         for t in samples:
             res = v["by_id"].get(t["ticket_id"])
-            exp = f"{t['expected_component']} / {t['expected_severity']}"
+            exp = label(t["expected_outcome"], t["expected_component"], t["expected_severity"])
             if res is None:
                 rows.append({"ticket_id": t["ticket_id"], "title": t["title"], "expected": exp,
                              "predicted": "No result returned", "result": "✗"})
                 continue
-            ok = res["component"] == t["expected_component"] and res["severity"] == t["expected_severity"]
+            got = outcome_of(res)
+            same_outcome = got == t["expected_outcome"]
+            ok = same_outcome and (got != "CLASSIFIED" or (res["component"] == t["expected_component"]
+                                                           and res["severity"] == t["expected_severity"]))
+            outcome_ok += same_outcome
             correct += ok
             rows.append({"ticket_id": t["ticket_id"], "title": t["title"], "expected": exp,
-                         "predicted": f"{res['component']} / {res['severity']} ({res['confidence']}%)",
+                         "predicted": label(got, res["component"], res["severity"], res["confidence"]),
                          "result": "✓" if ok else "✗"})
         target = round(total * 10 / 12)
         passed = correct >= target and v["elapsed"] < 20
-        c = st.columns(3)
-        with c[0]: metric_card(f"Correct (target {target}+ of {total})", f"{correct} / {total}", "low" if correct >= target else "critical")
-        with c[1]: metric_card("Total time (target under 20 s)", f"{v['elapsed']:.1f} s", "low" if v["elapsed"] < 20 else "critical")
-        with c[2]: metric_card("Success criteria", "MET" if passed else "NOT MET", "low" if passed else "critical")
-        html_table(rows, [("Ticket ID", "ticket_id"), ("Title", "title"), ("Expected (component / severity)", "expected"),
+        c = st.columns(4)
+        with c[0]: metric_card(f"Fully correct (target {target}+)", f"{correct} / {total}", "low" if correct >= target else "critical")
+        with c[1]: metric_card("Outcome correct", f"{outcome_ok} / {total}")
+        with c[2]: metric_card("Total time (target under 20 s)", f"{v['elapsed']:.1f} s", "low" if v["elapsed"] < 20 else "critical")
+        with c[3]: metric_card("Success criteria", "MET" if passed else "NOT MET", "low" if passed else "critical")
+        html_table(rows, [("Ticket ID", "ticket_id"), ("Title", "title"), ("Expected", "expected"),
                           ("AI result", "predicted"), ("Match", "result")])
