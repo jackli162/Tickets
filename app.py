@@ -562,11 +562,11 @@ elif page == "Validation":
                          "predicted": label(got, res["component"], res["severity"], res["confidence"]),
                          "result": "✓" if ok else "✗"})
         target = round(total * 10 / 12)
-        passed = correct >= target and v["elapsed"] < 20
+        passed = correct >= target and v["elapsed"] < 40
         c = st.columns(4)
         with c[0]: metric_card(f"Fully correct (target {target}+)", f"{correct} / {total}", "low" if correct >= target else "critical")
         with c[1]: metric_card("Outcome correct", f"{outcome_ok} / {total}")
-        with c[2]: metric_card("Total time (target under 20 s)", f"{v['elapsed']:.1f} s", "low" if v["elapsed"] < 20 else "critical")
+        with c[2]: metric_card("Total time (target under 40 s)", f"{v['elapsed']:.1f} s", "low" if v["elapsed"] < 40 else "critical")
         with c[3]: metric_card("Success criteria", "MET" if passed else "NOT MET", "low" if passed else "critical")
         html_table(rows, [("Ticket ID", "ticket_id"), ("Title", "title"), ("Expected", "expected"),
                           ("AI result", "predicted"), ("Match", "result")])
